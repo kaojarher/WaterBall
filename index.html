@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Emoji 水球大作戰 - 平板電腦滿版放大版</title>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <style>
+        /* 徹底停用手機瀏覽器的預設手勢、選取與放大功能 */
+        * { 
+            box-sizing: border-box; 
+            user-select: none; 
+            -webkit-user-select: none; 
+            touch-action: none; 
+            -webkit-touch-callout: none;
+        }
+        
+        html, body {
+            margin: 0; padding: 0;
+            width: 100%; height: 100%;
+            background-color: #1a2636; color: #fff;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            display: flex; flex-direction: column; 
+            align-items: center; justify-content: flex-start;
+            overflow: hidden;
+        }
+
+        #ui-panel {
+            display: flex; justify-content: space-between; align-items: center;
+            width: 100%; max-width: 900px; height: 50px; min-height: 50px;
+            padding: 0 20px; background: rgba(10, 25, 47, 0.9);
+            border-bottom: 2px solid #334e68; z-index: 5;
+        }
+        .ui-item { font-size: 1rem; font-weight: bold; }
+        .stat-val { color: #00b4d8; text-shadow: 0 0 5px #00b4d8; }
+        
+        #btn-trigger-lobby {
+            background: #0077b6; color: white; border: none; padding: 6px 16px;
+            font-size: 0.9rem; font-weight: bold; border-radius: 5px; cursor: pointer;
+        }
+
+        /* 讓遊戲畫面的外框佔滿剩餘空間，不再設定狹窄的寬度限制 */
+        #game-wrapper {
+            position: relative; flex: 1; width: 100%; 
+            display: flex; justify-content: center; align-items: center;
+            overflow: hidden; background-color: #14213d;
+            padding: 10px;
+        }
+        canvas { display: block; box-shadow: 0 0 25px rgba(0,0,0,0.6); border-radius: 4px; }
+
+        /* 📱 虛擬搖桿與操作區：擴大最大寬度，在平板上兩側操作鈕會自然往兩邊靠，方便大拇指握持 */
+        #touch-zone {
+            position: relative;
+            width: 100%; max-width: 900px; height: 160px; min-height: 160px;
+            background: linear-gradient(180deg, rgba(10,25,47,0.5) 0%, rgba(10,25,47,0.9) 100%);
+            border-top: 2px solid #334e68; z-index: 5;
+        }
+
+        /* 搖桿外圈 */
+        #joystick-bound {
+            position: absolute; left: 40px; top: 20px;
+            width: 120px; height: 120px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 3px solid rgba(0, 180, 216, 0.4);
+            border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: inset 0 0 15px rgba(0, 180, 216, 0.2);
+        }
+
+        /* 搖桿中心點 */
+        #joystick-stick {
+            width: 50px; height: 50px;
+            background: radial-gradient(circle, #00b4d8 0%, #0077b6 100%);
+            border-radius: 50%;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.4), 0 0 8px #00b4d8;
+            transition: transform 0.05s ease-out;
+            transform: translate(0px, 0px);
+        }
+
+        /* 右側巨大水球按鈕 */
+        #action-btn-zone {
+            position: absolute; right: 40px; top: 20px;
+            width: 120px; height: 120px;
+            display: flex; align-items: center; justify-content: center;
+        }
+
+        #btn-balloon-touch {
+            width: 95px; height: 95px;
+            background: radial-gradient(circle, #ff7096 0%, #ff4d6d 100%);
+            border: 3px solid #ffbcd9;
+            border-radius: 50%;
+            font-size: 2.3rem;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 6px 0 #c9184a, 0 0 15px rgba(255, 77, 109, 0.4);
+            cursor: pointer;
+        }
+        #btn-balloon-touch:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #c9184a, 0 0 10px rgba(255, 77, 109, 0.6);
+            background: radial-gradient(circle, #ff4d6d 0%, #c9184a 100%);
+        }
+
+        /* 彈出視窗 UI */
+        #overlay {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(10, 20, 30, 0.95);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 10; padding: 20px; text-align: center;
+        }
+        #overlay h1 { font-size: 2rem; margin-bottom: 5px; color: #00b4d8; }
+        .menu-box {
+            background: #1d2d44; border: 2px solid #3e5c76; border-radius: 15px;
+            padding: 15px; width: 100%; max-width: 400px; margin-bottom: 12px;
+        }
+        input {
+            width: 100%; padding: 10px; margin: 10px 0; font-size: 1.1rem;
+            background: #0d1b2a; border: 1px solid #415a77; color: #fff; text-align: center;
+        }
+        button.menu-btn {
+            width: 100%; padding: 12px; font-size: 1.2rem; font-weight: bold; margin: 5px 0;
+            background: #00b4d8; color: white; border: none; border-radius: 8px;
+            cursor: pointer;
+        }
+        button.btn-blue { background: #0077b6; }
+        button.btn-close { background: #495057; }
+        #status-text { color: #ffd166; font-weight: bold; margin-top: 5px; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div id="ui-panel">
+        <div class="ui-item">模式: <span id="mode-val" class="stat-val">單機闖關</span></div>
+        <div class="ui-item">LV/❤️: <span id="lv-lives-val" class="stat-val">1 / 3</span></div>
+        <div class="ui-item">🎈/🌊: <span id="stats-val" class="stat-val">1 / 1</span></div>
+        <button id="btn-trigger-lobby">🌐 線上對戰</button>
+    </div>
+
+    <div id="game-wrapper">
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <div id="touch-zone">
+        <div id="joystick-bound">
+            <div id="joystick-stick"></div>
+        </div>
+        <div id="action-btn-zone">
+            <div id="btn-balloon-touch">🎈</div>
+        </div>
+    </div>
+
+    <div id="overlay" class="hidden">
+        <h1>🌐 尋找線上對手</h1>
+        <p style="color: #cae9ff; font-size: 0.9rem; margin-bottom: 15px;">道具：🏃‍♂️溜冰鞋 | 🎈水球上限 | 🌊水柱長度 | 🚪過關章魚洞</p>
+        
+        <div class="menu-box">
+            <h3>作為房主（等待對手）</h3>
+            <div>我的房間 ID: <span id="my-id-display" style="color: #00b4d8; font-weight: bold;">取得中...</span></div>
+            <button class="menu-btn" id="btn-create-game">開啟連線等待</button>
+        </div>
+
+        <div class="menu-box">
+            <h3>加入他人房間</h3>
+            <input type="text" id="join-id-input" placeholder="請輸入對手的 房間 ID">
+            <button class="menu-btn btn-blue" id="btn-join-game">輸入 ID 連線</button>
+        </div>
+
+        <div id="status-text">點擊上方按鈕開始聯機配對</div>
+        <button class="menu-btn btn-close" id="btn-cancel-lobby" style="margin-top: 15px; max-width: 200px;">返回單機遊戲</button>
+    </div>
+
+    <script>
+        // 為了支援高解析度大螢幕縮放，調高基礎 Grid 渲染參考尺寸
+        const CONF = {
+            gridX: 13, 
+            gridY: 11, 
+            baseTileSize: 50, // 從 40 提高到 50，作為縮放基礎
+            balloonTimer: 2000, 
+            splashTimer: 500,
+            enemySpeed: 0.05
+        };
+
+        const TILE = { FLOOR: 0, WALL: 1, BRICK: 2 };
+        const ITEM = { NONE: 0, BALLOON_UP: 1, SPLASH_UP: 2, SPEED_UP: 3 };
+        const ITEM_EMOJI = { 1: '🎈', 2: '🌊', 3: '🏃‍♂️' };
+
+        let canvas, ctx;
+        let scale = 1; 
+        const keysPressed = {};
+
+        let gameMode = "SOLO"; 
+        let peer = null, conn = null;
+        let isHost = false, myRole = "P1"; 
+        let matchTimeoutTimer = null; 
+        let countdownSec = 20;
+
+        let state = {
+            level: 1, lives: 3, isGameOver: false,
+            grid: [], items: {}, balloons: [], splashes: [], enemies: [],
+            portal: { x: -1, y: -1, revealed: false },
+            frameCount: 0,
+            p1: { gridX: 1, gridY: 1, visualX: 1, visualY: 1, speed: 0.15, maxBalloons: 1, splashRange: 1, isDead: false, emoji: '🧑‍🚀' },
+            p2: { gridX: 11, gridY: 9, visualX: 11, visualY: 9, speed: 0.15, maxBalloons: 1, splashRange: 1, isDead: false, emoji: '👨‍🔬' }
+        };
+
+        const ui = {
+            mode: document.getElementById('mode-val'),
+            lvLives: document.getElementById('lv-lives-val'),
+            stats: document.getElementById('stats-val'),
+            overlay: document.getElementById('overlay'),
+            myId: document.getElementById('my-id-display'),
+            status: document.getElementById('status-text'),
+            btnTriggerLobby: document.getElementById('btn-trigger-lobby'),
+            btnCreate: document.getElementById('btn-create-game'),
+            btnJoin: document.getElementById('btn-join-game'),
+            btnCancel: document.getElementById('btn-cancel-lobby'),
+            joinInput: document.getElementById('join-id-input')
+        };
+
+        function getMyHero() { return myRole === "P1" ? state.p1 : state.p2; }
+
+        function init() {
+            canvas = document.getElementById('gameCanvas');
+            ctx = canvas.getContext('2d');
+            
+            window.addEventListener('resize', respondCanvas);
+            respondCanvas();
+
+            // 鍵盤監聽保留（支援 WASD, 方向鍵, 空白鍵）
+            window.addEventListener('keydown', e => { 
+                keysPressed[e.key.toLowerCase()] = true; 
+                // 防止空白鍵及方向鍵捲動網頁
+                if([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key)) {
+                    e.preventDefault();
+                }
+            });
+            window.addEventListener('keyup', e => { keysPressed[e.key.toLowerCase()] = false; });
+            
+            initJoystickControls();
+            
+            ui.btnTriggerLobby.addEventListener('click', openLobbyWindow);
+            ui.btnCancel.addEventListener('click', closeLobbyWindow);
+            ui.btnCreate.addEventListener('click', startWaitingForOpponent);
+            ui.btnJoin.addEventListener('click', joinRoom);
+
+            startSoloGame(true);
+            initPeer();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function openLobbyWindow() {
+            state.isGameOver = true; 
+            ui.overlay.classList.remove('hidden');
+        }
+
+        function closeLobbyWindow() {
+            clearInterval(matchTimeoutTimer);
+            ui.btnCreate.disabled = false;
+            ui.overlay.classList.add('hidden');
+            if (gameMode === "SOLO") state.isGameOver = false;
+        }
+
+        function initPeer() {
+            const randomId = Math.floor(100000 + Math.random() * 900000).toString();
+            peer = new Peer(randomId);
+            peer.on('open', (id) => { ui.myId.textContent = id; });
+            peer.on('connection', (connection) => {
+                if (conn) return;
+                clearInterval(matchTimeoutTimer); 
+                conn = connection;
+                isHost = true; gameMode = "MULTIPLAYER"; myRole = "P1";
+                setupConnection();
+            });
+        }
+
+        function startWaitingForOpponent() {
+            ui.status.textContent = `正在等待對手... (${countdownSec}s 後自動退回單機)`;
+            ui.btnCreate.disabled = true;
+            clearInterval(matchTimeoutTimer);
+            countdownSec = 20;
+            matchTimeoutTimer = setInterval(() => {
+                countdownSec--;
+                if (countdownSec <= 0) {
+                    clearInterval(matchTimeoutTimer);
+                    ui.status.textContent = "超過 20 秒無人加入，已自動切回單機模式！";
+                    setTimeout(() => { closeLobbyWindow(); startSoloGame(true); }, 1200);
+                } else {
+                    ui.status.textContent = `正在等待對手... (${countdownSec}s 後自動退回單機)`;
+                }
+            }, 1000);
+        }
+
+        function joinRoom() {
+            const targetId = ui.joinInput.value.trim();
+            if (!targetId) { ui.status.textContent = "請輸入房間 ID！"; return; }
+            clearInterval(matchTimeoutTimer);
+            ui.status.textContent = "正在連線到 " + targetId + "...";
+            conn = peer.connect(targetId);
+            isHost = false; gameMode = "MULTIPLAYER"; myRole = "P2";
+            setupConnection();
+        }
+
+        function setupConnection() {
+            conn.on('open', () => {
+                clearInterval(matchTimeoutTimer);
+                ui.status.textContent = "連線成功！水球大作戰開始！";
+                setTimeout(() => {
+                    ui.overlay.classList.add('hidden');
+                    if (isHost) {
+                        generateMap();
+                        sendNetData({ type: 'START_GAME', grid: state.grid, items: state.items });
+                        startLevel();
+                    }
+                }, 1000);
+            });
+            conn.on('data', (data) => { handleNetMessage(data); });
+            conn.on('close', () => {
+                ui.status.textContent = "對手斷開連線。";
+                startSoloGame(true);
+            });
+        }
+
+        function sendNetData(obj) { if (conn && conn.open) conn.send(obj); }
+
+        function handleNetMessage(msg) {
+            if (msg.type === 'START_GAME') {
+                state.grid = msg.grid; state.items = msg.items; startLevel();
+            } else if (msg.type === 'SYNC_MOVE') {
+                if (myRole === "P1") { state.p2.gridX = msg.gridX; state.p2.gridY = msg.gridY; }
+                else { state.p1.gridX = msg.gridX; state.p1.gridY = msg.gridY; }
+            } else if (msg.type === 'SYNC_BALLOON') {
+                state.balloons.push(msg.balloon);
+            } else if (msg.type === 'SYNC_MAP_CHANGE') {
+                state.grid = msg.grid; state.items = msg.items;
+            } else if (msg.type === 'PLAYER_DIE') {
+                if (msg.role === 'P1') state.p1.isDead = true;
+                if (msg.role === 'P2') state.p2.isDead = true;
+                checkMatchEnd();
+            }
+        }
+
+        function startSoloGame(resetAll) {
+            gameMode = "SOLO"; myRole = "P1";
+            ui.mode.textContent = "單機闖關";
+            if (resetAll) { state.level = 1; state.lives = 3; }
+            generateMap(); spawnEnemies(); startLevel();
+        }
+
+        function startLevel() {
+            state.isGameOver = false;
+            ui.overlay.classList.add('hidden');
+            ui.mode.textContent = gameMode === "SOLO" ? "單機闖關" : "對戰 (P" + (myRole === "P1" ? "1" : "2") + ")";
+            updateTopUI();
+
+            state.p1.gridX = 1; state.p1.gridY = 1; state.p1.visualX = 1; state.p1.visualY = 1;
+            state.p1.isDead = false; state.p1.maxBalloons = 1; state.p1.splashRange = 1; state.p1.speed = 0.15;
+
+            state.p2.gridX = 11; state.p2.gridY = 9; state.p2.visualX = 11; state.p2.visualY = 9;
+            state.p2.isDead = false; state.p2.maxBalloons = 1; state.p2.splashRange = 1; state.p2.speed = 0.15;
+
+            state.balloons = []; state.splashes = [];
+        }
+
+        function updateTopUI() {
+            if (gameMode === "SOLO") {
+                ui.lvLives.textContent = `LV ${state.level} / ❤️ ${state.lives}`;
+            } else {
+                ui.lvLives.textContent = `雙人對戰中`;
+            }
+            const myHero = getMyHero();
+            ui.stats.textContent = `${myHero.maxBalloons} 🎈 / ${myHero.splashRange} 🌊`;
+        }
+
+        function gameLoop() {
+            update(); draw(); state.frameCount++;
+            requestAnimationFrame(gameLoop);
+        }
+
+        function update() {
+            if (state.isGameOver) return;
+            const now = Date.now();
+
+            handleInput();
+            
+            state.p1.visualX += (state.p1.gridX - state.p1.visualX) * state.p1.speed;
+            state.p1.visualY += (state.p1.gridY - state.p1.visualY) * state.p1.speed;
+            state.p2.visualX += (state.p2.gridX - state.p2.visualX) * state.p2.speed;
+            state.p2.visualY += (state.p2.gridY - state.p2.visualY) * state.p2.speed;
+
+            updateTopUI();
+
+            for (let i = state.balloons.length - 1; i >= 0; i--) {
+                if (now > state.balloons[i].timer) { popBalloon(state.balloons[i]); state.balloons.splice(i, 1); }
+            }
+            for (let i = state.splashes.length - 1; i >= 0; i--) {
+                if (now > state.splashes[i].timer) state.splashes.splice(i, 1);
+            }
+
+            if (gameMode === "SOLO" && !state.p1.isDead) updateEnemies();
+
+            checkItemPickup(); checkCollisions();
+        }
+
+        function handleInput() {
+            const hero = getMyHero(); if (hero.isDead) return;
+            const isMoving = Math.abs(hero.gridX - hero.visualX) > 0.01 || Math.abs(hero.gridY - hero.visualY) > 0.01;
+            if (isMoving) return; 
+
+            let moved = false;
+            if (keysPressed[' '] || keysPressed['space']) { placeBalloon(); keysPressed[' '] = false; keysPressed['space'] = false; } 
+            else if (keysPressed['arrowup'] || keysPressed['w']) moved = movePlayer(0, -1);
+            else if (keysPressed['arrowdown'] || keysPressed['s']) moved = movePlayer(0, 1);
+            else if (keysPressed['arrowleft'] || keysPressed['a']) moved = movePlayer(-1, 0);
+            else if (keysPressed['arrowright'] || keysPressed['d']) moved = movePlayer(1, 0);
+
+            if (moved && gameMode === "MULTIPLAYER") {
+                sendNetData({ type: 'SYNC_MOVE', gridX: hero.gridX, gridY: hero.gridY });
+            }
+        }
+
+        function movePlayer(dx, dy) {
+            const hero = getMyHero();
+            const nx = hero.gridX + dx; const ny = hero.gridY + dy;
+            if (state.grid[ny] && state.grid[ny][nx] === TILE.FLOOR) {
+                if (!state.balloons.some(b => b.x === nx && b.y === ny)) {
+                    hero.gridX = nx; hero.gridY = ny; return true;
+                }
+            }
+            return false;
+        }
+
+        function placeBalloon() {
+            const hero = getMyHero();
+            const myActive = state.balloons.filter(b => b.owner === myRole).length;
+            if (myActive >= hero.maxBalloons) return;
+
+            const bx = hero.gridX, by = hero.gridY;
+            if (state.balloons.some(b => b.x === bx && b.y === by)) return;
+
+            const newBalloon = { x: bx, y: by, timer: Date.now() + CONF.balloonTimer, range: hero.splashRange, owner: myRole };
+            state.balloons.push(newBalloon);
+
+            if (gameMode === "MULTIPLAYER") sendNetData({ type: 'SYNC_BALLOON', balloon: newBalloon });
+        }
+
+        function popBalloon(balloon) {
+            const splashCells = [{x: balloon.x, y: balloon.y}]; 
+            const directions = [{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
+            
+            directions.forEach(dir => {
+                for (let i = 1; i <= balloon.range; i++) {
+                    const tx = balloon.x + dir.dx * i; const ty = balloon.y + dir.dy * i;
+                    if (tx < 0 || tx >= CONF.gridX || ty < 0 || ty >= CONF.gridY) break;
+                    const tile = state.grid[ty][tx];
+                    if (tile === TILE.WALL) break; 
+                    splashCells.push({x: tx, y: ty});
+                    if (tile === TILE.BRICK) {
+                        state.grid[ty][tx] = TILE.FLOOR; 
+                        if (gameMode === "SOLO" && tx === state.portal.x && ty === state.portal.y) state.portal.revealed = true;
+                        break; 
+                    }
+                }
+            });
+
+            const timerEnd = Date.now() + CONF.splashTimer;
+            splashCells.forEach(c => { state.splashes.push({ x: c.x, y: c.y, timer: timerEnd }); });
+
+            if (gameMode === "MULTIPLAYER" && balloon.owner === myRole) {
+                sendNetData({ type: 'SYNC_MAP_CHANGE', grid: state.grid, items: state.items });
+            }
+        }
+
+        function checkItemPickup() {
+            const hero = getMyHero(); if (hero.isDead) return;
+            const key = `${hero.gridX},${hero.gridY}`;
+            if (state.items[key] && state.items[key] !== ITEM.NONE) {
+                const itemType = state.items[key];
+                if (itemType === ITEM.BALLOON_UP) hero.maxBalloons++;
+                else if (itemType === ITEM.SPLASH_UP) hero.splashRange++;
+                else if (itemType === ITEM.SPEED_UP) hero.speed = Math.min(0.3, hero.speed + 0.03);
+
+                state.items[key] = ITEM.NONE;
+                if (gameMode === "MULTIPLAYER") sendNetData({ type: 'SYNC_MAP_CHANGE', grid: state.grid, items: state.items });
+            }
+        }
+
+        function checkCollisions() {
+            if (state.isGameOver) return;
+
+            if (state.splashes.some(s => s.x === state.p1.gridX && s.y === state.p1.gridY)) {
+                if (gameMode === "SOLO") { playerSoloDie(); return; }
+                else if (!state.p1.isDead) { state.p1.isDead = true; sendNetData({ type: 'PLAYER_DIE', role: 'P1' }); }
+            }
+
+            if (gameMode === "MULTIPLAYER") {
+                if (state.splashes.some(s => s.x === state.p2.gridX && s.y === state.p2.gridY) && !state.p2.isDead) {
+                    state.p2.isDead = true; sendNetData({ type: 'PLAYER_DIE', role: 'P2' });
+                }
+                checkMatchEnd(); return;
+            }
+
+            for (let i = state.enemies.length - 1; i >= 0; i--) {
+                if (state.splashes.some(s => s.x === state.enemies[i].gridX && s.y === state.enemies[i].gridY)) {
+                    state.enemies.splice(i, 1);
+                }
+            }
+
+            const hitted = state.enemies.some(e => Math.abs(e.visualX - state.p1.visualX) < 0.45 && Math.abs(e.visualY - state.p1.visualY) < 0.45);
+            if (hitted) { playerSoloDie(); return; }
+
+            if (state.p1.gridX === state.portal.x && state.p1.gridY === state.portal.y && state.portal.revealed && state.enemies.length === 0) {
+                state.isGameOver = true; state.level++;
+                alert("🌊 順利通關！即將挑戰第 " + state.level + " 關");
+                startSoloGame(false);
+            }
+        }
+
+        function playerSoloDie() {
+            state.lives--; updateTopUI();
+            if (state.lives <= 0) {
+                alert(`💀 GAME OVER\n你在第 ${state.level} 關被小怪困在水泡裡了！`);
+                startSoloGame(true);
+            } else {
+                state.p1.gridX = 1; state.p1.gridY = 1; state.p1.visualX = 1; state.p1.visualY = 1;
+            }
+        }
+
+        function checkMatchEnd() {
+            if (state.p1.isDead && state.p2.isDead) endGameDisplay("🎨 水花四濺，雙方平手！");
+            else if (state.p1.isDead) endGameDisplay(myRole === "P2" ? "🏆 精彩的一擊！你贏了！" : "❌ 哎呀，你被水柱沖走了！");
+            else if (state.p2.isDead) endGameDisplay(myRole === "P1" ? "🏆 精彩的一擊！你贏了！" : "❌ 哎呀，你被水柱沖走了！");
+        }
+
+        function endGameDisplay(txt) {
+            state.isGameOver = true; alert(txt + "\n點擊確認重回單機世界。"); startSoloGame(true);
+        }
+
+        function updateEnemies() {
+            state.enemies.forEach(e => {
+                e.visualX += (e.gridX - e.visualX) * CONF.enemySpeed; e.visualY += (e.gridY - e.visualY) * CONF.enemySpeed;
+                if (Math.abs(e.gridX - e.visualX) > 0.01 || Math.abs(e.gridY - e.visualY) > 0.01) return;
+
+                const isBlocked = (nx, ny) => state.grid[ny][nx] !== TILE.FLOOR || state.balloons.some(b => b.x === nx && b.y === ny);
+                let nx = e.gridX + e.dx, ny = e.gridY + e.dy;
+
+                if (isBlocked(nx, ny) || Math.random() < 0.15) {
+                    const dirs = [{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
+                    const valid = dirs.filter(d => !isBlocked(e.gridX + d.dx, e.gridY + d.dy));
+                    if (valid.length > 0) {
+                        const d = valid[Math.floor(Math.random() * valid.length)];
+                        e.dx = d.dx; e.dy = d.dy; nx = e.gridX + d.dx; ny = e.gridY + d.dy;
+                    } else return;
+                }
+                e.gridX = nx; e.gridY = ny;
+            });
+        }
+
+        function draw() {
+            ctx.fillStyle = '#14213d'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            const ts = CONF.baseTileSize * scale;
+            ctx.font = `${ts * 0.75}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+            for (let gy = 0; gy < CONF.gridY; gy++) {
+                for (let gx = 0; gx < CONF.gridX; gx++) {
+                    const sc = gridToScreen(gx, gy);
+                    const tile = state.grid[gy] ? state.grid[gy][gx] : null;
+                    if (tile === null) continue;
+
+                    ctx.fillStyle = (gx % 2 === 0 && gy % 2 === 0) ? '#e0f2fe' : '#bae6fd';
+                    ctx.fillRect(sc.x, sc.y, ts, ts);
+
+                    const cx = sc.x + ts / 2, cy = sc.y + ts / 2;
+
+                    if (gameMode === "SOLO" && gx === state.portal.x && gy === state.portal.y && state.portal.revealed) {
+                        ctx.fillText('🐙', cx, cy);
+                    }
+
+                    const itemKey = `${gx},${gy}`;
+                    if (state.items[itemKey] && state.items[itemKey] !== ITEM.NONE) {
+                        ctx.fillText(ITEM_EMOJI[state.items[itemKey]], cx, cy);
+                    }
+
+                    if (tile === TILE.WALL) ctx.fillText('🧱', cx, cy);
+                    else if (tile === TILE.BRICK) ctx.fillText('📦', cx, cy);
+
+                    if (state.splashes.some(s => s.x === gx && s.y === gy)) {
+                        ctx.fillStyle = 'rgba(0, 180, 216, 0.4)'; ctx.fillRect(sc.x, sc.y, ts, ts);
+                        ctx.fillText('🌊', cx, cy);
+                    }
+                }
+            }
+
+            state.balloons.forEach(b => {
+                const sc = gridToScreen(b.x, b.y);
+                const pulse = 1 + Math.sin(state.frameCount * 0.2) * 0.06;
+                ctx.save(); ctx.translate(sc.x + ts/2, sc.y + ts/2); ctx.scale(pulse, pulse);
+                ctx.fillText('🎈', 0, 0); ctx.restore();
+            });
+
+            if (gameMode === "SOLO") {
+                state.enemies.forEach(e => {
+                    const esc = gridToScreen(e.visualX, e.visualY); ctx.fillText('👾', esc.x + ts/2, esc.y + ts/2);
+                });
+            }
+
+            if (!state.p1.isDead) {
+                const p1sc = gridToScreen(state.p1.visualX, state.p1.visualY);
+                ctx.fillText(state.p1.emoji, p1sc.x + ts/2, p1sc.y + ts/2);
+            }
+            if (gameMode === "MULTIPLAYER" && !state.p2.isDead) {
+                const p2sc = gridToScreen(state.p2.visualX, state.p2.visualY);
+                ctx.fillText(state.p2.emoji, p2sc.x + ts/2, p2sc.y + ts/2);
+            }
+        }
+
+        // 🚀 RWD 核心：重新設計的智慧滿版縮放演算法
+        function respondCanvas() {
+            const wrapper = document.getElementById('game-wrapper');
+            const w = wrapper.clientWidth || window.innerWidth;
+            const h = wrapper.clientHeight || (window.innerHeight - 220); 
+
+            const mapW = CONF.gridX * CONF.baseTileSize; 
+            const mapH = CONF.gridY * CONF.baseTileSize;
+
+            // 移除原本的最大 1 倍縮放上限，允許在大螢幕上自由拉大到符合容器邊界
+            scale = Math.min((w - 20) / mapW, (h - 20) / mapH);
+            // 設定一個極小防呆安全限制即可
+            if (scale < 0.2) scale = 0.2;
+
+            canvas.width = mapW * scale; 
+            canvas.height = mapH * scale;
+        }
+
+        function gridToScreen(gx, gy) { const ts = CONF.baseTileSize * scale; return { x: gx * ts, y: gy * ts }; }
+
+        function generateMap() {
+            state.grid = []; state.items = {};
+            for (let y = 0; y < CONF.gridY; y++) {
+                state.grid[y] = [];
+                for (let x = 0; x < CONF.gridX; x++) {
+                    state.grid[y][x] = (y === 0 || y === CONF.gridY - 1 || x === 0 || x === CONF.gridX - 1 || (y % 2 === 0 && x % 2 === 0)) ? TILE.WALL : TILE.FLOOR;
+                }
+            }
+            const safe = ['1,1', '1,2', '2,1', '11,9', '11,8', '10,9'];
+            const bricks = [];
+            for (let y = 1; y < CONF.gridY - 1; y++) {
+                for (let x = 1; x < CONF.gridX - 1; x++) {
+                    if (state.grid[y][x] === TILE.FLOOR && !safe.includes(`${x},${y}`) && Math.random() < 0.4) {
+                        state.grid[y][x] = TILE.BRICK;
+                        bricks.push({x, y});
+                        if (Math.random() < 0.35) state.items[`${x},${y}`] = Math.floor(Math.random() * 3) + 1;
+                    }
+                }
+            }
+            state.portal.revealed = false;
+            if (bricks.length > 0) { const p = bricks[Math.floor(Math.random() * bricks.length)]; state.portal.x = p.x; state.portal.y = p.y; }
+        }
+
+        function spawnEnemies() {
+            state.enemies = [];
+            const count = Math.min(2 + state.level, 7); let spawned = 0;
+            while (spawned < count) {
+                const rx = Math.floor(Math.random() * (CONF.gridX - 3)) + 2; const ry = Math.floor(Math.random() * (CONF.gridY - 3)) + 2;
+                if (state.grid[ry][rx] === TILE.FLOOR && (rx > 3 || ry > 3)) {
+                    const dirs = [{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}]; const d = dirs[Math.floor(Math.random() * 4)];
+                    state.enemies.push({ gridX: rx, gridY: ry, visualX: rx, visualY: ry, dx: d.dx, dy: d.dy }); spawned++;
+                }
+            }
+        }
+
+        function initJoystickControls() {
+            const bound = document.getElementById('joystick-bound');
+            const stick = document.getElementById('joystick-stick');
+            const balloonBtn = document.getElementById('btn-balloon-touch');
+
+            let joystickActive = false;
+            let touchId = null;
+            let startX = 0, startY = 0;
+            const maxRadius = 45; 
+
+            function getJoystickCenter() {
+                const rect = bound.getBoundingClientRect();
+                return {
+                    x: rect.left + rect.width / 2,
+                    y: rect.top + rect.height / 2
+                };
+            }
+
+            document.getElementById('touch-zone').addEventListener('touchstart', (e) => {
+                if (joystickActive) return;
+
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const t = e.changedTouches[i];
+                    const center = getJoystickCenter();
+                    const dist = Math.hypot(t.clientX - center.x, t.clientY - center.y);
+
+                    if (dist < 80) { 
+                        joystickActive = true;
+                        touchId = t.identifier;
+                        startX = center.x;
+                        startY = center.y;
+                        handleJoystickMove(t.clientX, t.clientY);
+                        break;
+                    }
+                }
+            }, { passive: false });
+
+            window.addEventListener('touchmove', (e) => {
+                if (!joystickActive) return;
+                for (let i = 0; i < e.touches.length; i++) {
+                    const t = e.touches[i];
+                    if (t.identifier === touchId) {
+                        e.preventDefault(); 
+                        handleJoystickMove(t.clientX, t.clientY);
+                        break;
+                    }
+                }
+            }, { passive: false });
+
+            const endJoystick = (e) => {
+                if (!joystickActive) return;
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    if (e.changedTouches[i].identifier === touchId) {
+                        joystickActive = false;
+                        touchId = null;
+                        stick.style.transform = `translate(0px, 0px)`;
+                        
+                        keysPressed['arrowup'] = false;
+                        keysPressed['arrowdown'] = false;
+                        keysPressed['arrowleft'] = false;
+                        keysPressed['arrowright'] = false;
+                        break;
+                    }
+                }
+            };
+
+            window.addEventListener('touchend', endJoystick);
+            window.addEventListener('touchcancel', endJoystick);
+
+            function handleJoystickMove(clientX, clientY) {
+                const dx = clientX - startX;
+                const dy = clientY - startY;
+                const distance = Math.hypot(dx, dy);
+
+                let angle = Math.atan2(dy, dx);
+                let moveX = dx;
+                let moveY = dy;
+
+                if (distance > maxRadius) {
+                    moveX = Math.cos(angle) * maxRadius;
+                    moveY = Math.sin(angle) * maxRadius;
+                }
+
+                stick.style.transform = `translate(${moveX}px, ${moveY}px)`;
+
+                if (distance > 12) {
+                    const deg = angle * (180 / Math.PI);
+                    keysPressed['arrowup'] = (deg > -135 && deg < -45);
+                    keysPressed['arrowdown'] = (deg > 45 && deg < 135);
+                    keysPressed['arrowleft'] = (deg > 135 || deg < -135);
+                    keysPressed['arrowright'] = (deg > -45 && deg < 45);
+                } else {
+                    keysPressed['arrowup'] = false;
+                    keysPressed['arrowdown'] = false;
+                    keysPressed['arrowleft'] = false;
+                    keysPressed['arrowright'] = false;
+                }
+            }
+
+            balloonBtn.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                placeBalloon();
+            }, { passive: false });
+
+            balloonBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+        }
+
+        if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', init); } else { init(); }
+    </script>
+</body>
+</html>
